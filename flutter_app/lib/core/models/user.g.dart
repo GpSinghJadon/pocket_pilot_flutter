@@ -7,12 +7,18 @@ part of 'user.dart';
 // **************************************************************************
 
 User _$UserFromJson(Map<String, dynamic> json) => User(
-      id: (json['id'] as num).toInt(),
+      id: json['id'] as String,
       email: json['email'] as String,
       username: json['username'] as String,
       firstName: json['first_name'] as String?,
       lastName: json['last_name'] as String?,
       isActive: json['is_active'] as bool,
+      createdAt: json['created_at'] == null
+          ? null
+          : DateTime.parse(json['created_at'] as String),
+      updatedAt: json['updated_at'] == null
+          ? null
+          : DateTime.parse(json['updated_at'] as String),
     );
 
 Map<String, dynamic> _$UserToJson(User instance) => <String, dynamic>{
@@ -22,6 +28,8 @@ Map<String, dynamic> _$UserToJson(User instance) => <String, dynamic>{
       'first_name': instance.firstName,
       'last_name': instance.lastName,
       'is_active': instance.isActive,
+      'created_at': instance.createdAt?.toIso8601String(),
+      'updated_at': instance.updatedAt?.toIso8601String(),
     };
 
 UserCreate _$UserCreateFromJson(Map<String, dynamic> json) => UserCreate(
@@ -50,26 +58,4 @@ Map<String, dynamic> _$UserUpdateToJson(UserUpdate instance) =>
     <String, dynamic>{
       'first_name': instance.firstName,
       'last_name': instance.lastName,
-    };
-
-PasswordChange _$PasswordChangeFromJson(Map<String, dynamic> json) =>
-    PasswordChange(
-      currentPassword: json['current_password'] as String,
-      newPassword: json['new_password'] as String,
-    );
-
-Map<String, dynamic> _$PasswordChangeToJson(PasswordChange instance) =>
-    <String, dynamic>{
-      'current_password': instance.currentPassword,
-      'new_password': instance.newPassword,
-    };
-
-Token _$TokenFromJson(Map<String, dynamic> json) => Token(
-      accessToken: json['access_token'] as String,
-      tokenType: json['token_type'] as String,
-    );
-
-Map<String, dynamic> _$TokenToJson(Token instance) => <String, dynamic>{
-      'access_token': instance.accessToken,
-      'token_type': instance.tokenType,
     };

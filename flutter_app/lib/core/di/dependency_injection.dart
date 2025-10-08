@@ -2,9 +2,13 @@ import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../network/api_client.dart';
 import '../services/storage_service.dart';
 import '../services/auth_service.dart';
+import '../services/expense_service.dart';
+import '../services/income_service.dart';
+import '../services/dashboard_service.dart';
+import '../services/budget_service.dart';
+import '../services/category_service.dart';
 
 final GetIt getIt = GetIt.instance;
 
@@ -24,7 +28,6 @@ Future<void> setupDependencyInjection() async {
   getIt.registerSingleton<FlutterSecureStorage>(secureStorage);
 
   // Core services
-  getIt.registerSingleton<ApiClient>(ApiClient());
   getIt.registerSingleton<StorageService>(
     StorageService(
       sharedPreferences: getIt<SharedPreferences>(),
@@ -33,12 +36,23 @@ Future<void> setupDependencyInjection() async {
   );
   getIt.registerSingleton<AuthService>(
     AuthService(
-      apiClient: getIt<ApiClient>(),
       storageService: getIt<StorageService>(),
     ),
   );
 
-  // TODO: Register other services (ExpenseService, BudgetService, etc.)
+  // Data services
+  getIt.registerSingleton<ExpenseService>(ExpenseService());
+  getIt.registerSingleton<IncomeService>(IncomeService());
+  getIt.registerSingleton<BudgetService>(BudgetService());
+  getIt.registerSingleton<CategoryService>(CategoryService());
+  getIt.registerSingleton<DashboardService>(
+    DashboardService(
+      getIt<ExpenseService>(),
+      getIt<IncomeService>(),
+      getIt<BudgetService>(),
+    ),
+  );
+
   // TODO: Register repositories
   // TODO: Register BLoCs
 }

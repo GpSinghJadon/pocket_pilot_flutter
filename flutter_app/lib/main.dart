@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import 'core/theme/app_theme.dart';
 import 'core/di/dependency_injection.dart';
+import 'core/config/firebase_config.dart';
 import 'features/auth/presentation/pages/login_page.dart';
 import 'features/home/presentation/pages/home_page.dart';
 import 'features/expenses/presentation/pages/expenses_page.dart';
@@ -11,6 +12,9 @@ import 'features/profile/presentation/pages/profile_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  
+  // Initialize Firebase
+  await FirebaseConfig.initialize();
   
   // Initialize dependency injection
   await setupDependencyInjection();

@@ -7,8 +7,8 @@ part of 'income.dart';
 // **************************************************************************
 
 Income _$IncomeFromJson(Map<String, dynamic> json) => Income(
-      id: (json['id'] as num).toInt(),
-      userId: (json['user_id'] as num).toInt(),
+      id: json['id'] as String?,
+      userId: json['user_id'] as String,
       amount: json['amount'] as String,
       currency: json['currency'] as String,
       incomeDate: DateTime.parse(json['income_date'] as String),
@@ -72,22 +72,4 @@ Map<String, dynamic> _$IncomeUpdateToJson(IncomeUpdate instance) =>
       'description': instance.description,
       'is_recurring': instance.isRecurring,
       'notes': instance.notes,
-    };
-
-IncomeListResponse _$IncomeListResponseFromJson(Map<String, dynamic> json) =>
-    IncomeListResponse(
-      incomeRecords: (json['income_records'] as List<dynamic>)
-          .map((e) => Income.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      total: (json['total'] as num).toInt(),
-      page: (json['page'] as num).toInt(),
-      pageSize: (json['page_size'] as num).toInt(),
-    );
-
-Map<String, dynamic> _$IncomeListResponseToJson(IncomeListResponse instance) =>
-    <String, dynamic>{
-      'income_records': instance.incomeRecords,
-      'total': instance.total,
-      'page': instance.page,
-      'page_size': instance.pageSize,
     };

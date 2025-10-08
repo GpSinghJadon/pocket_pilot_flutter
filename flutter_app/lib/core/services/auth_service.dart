@@ -1,200 +1,256 @@
-import 'package:dio/dio.dart';
-import '../network/api_client.dart';
-import '../models/user.dart';
-import '../models/error.dart';
-import '../config/app_config.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import '../models/user.dart' as app_user;
+import '../config/firebase_config.dart';
 import 'storage_service.dart';
 
 class AuthService {
-  final ApiClient _apiClient;
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final StorageService _storageService;
 
   AuthService({
-    required ApiClient apiClient,
     required StorageService storageService,
-  })  : _apiClient = apiClient,
-        _storageService = storageService;
+  }) : _storageService = storageService;
 
-  User? _currentUser;
-  String? _currentToken;
-
-  User? get currentUser => _currentUser;
-  String? get currentToken => _currentToken;
-  bool get isAuthenticated => _currentToken != null;
+  app_user.User? _currentUser;
+  
+  app_user.User? get currentUser => _currentUser;
+  bool get isAuthenticated => _auth.currentUser != null;
+  String? get currentUserId => _auth.currentUser?.uid;
 
   Future<void> initialize() async {
-    // Load saved token and user data
-    _currentToken = await _storageService.readSecure(AppConfig.tokenKey);
-    if (_currentToken != null) {
-      _apiClient.setToken(_currentToken);
-      
-      // Load user data
-      final userData = await _storageService.readSecureJson(AppConfig.userKey);
-      if (userData != null) {
-        try {
-          _currentUser = User.fromJson(userData);
-        } catch (e) {
-          // If user data is corrupted, clear it
-          await logout();
-        }
-      }
-    }
-  }
-
-  Future<User> register(UserCreate userCreate) async {
-    try {
-      final response = await _apiClient.post(
-        '${AppConfig.authEndpoint}/register',
-        data: userCreate.toJson(),
-      );
-
-      if (response.data != null) {
-        final user = User.fromJson(response.data);
-        return user;
+    // Listen to auth state changes
+    _auth.authStateChanges().listen((User? firebaseUser) async {
+      if (firebaseUser != null) {
+        await _loadUserProfile(firebaseUser.uid);
       } else {
-        throw ServerException('Registration failed: No data received');
+        _currentUser = null;
+        await _storageService.deleteSecure(FirebaseConfig.userKey);
       }
-    } catch (e) {
-      if (e is AppException) {
-        rethrow;
-      }
-      throw AppException('Registration failed: ${e.toString()}');
+    });
+
+    // Load current user if already authenticated
+    final firebaseUser = _auth.currentUser;
+    if (firebaseUser != null) {
+      await _loadUserProfile(firebaseUser.uid);
     }
   }
 
-  Future<User> login(String username, String password) async {
+  Future<void> _loadUserProfile(String uid) async {
     try {
-      final response = await _apiClient.post(
-        '${AppConfig.authEndpoint}/login',
-        data: {
-          'username': username,
-          'password': password,
-          'grant_type': 'password',
-        },
-        options: Options(
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        ),
+      final doc = await _firestore.collection(FirebaseConfig.usersCollection).doc(uid).get();
+      if (doc.exists) {
+        _currentUser = app_user.User.fromFirestore(doc);
+        await _storageService.writeSecureJson(FirebaseConfig.userKey, _currentUser!.toJson());
+      }
+    } catch (e) {
+      print('Error loading user profile: $e');
+    }
+  }
+
+  Future<app_user.User> register(app_user.UserCreate userCreate) async {
+    try {
+      // Create user with Firebase Auth
+      final credential = await _auth.createUserWithEmailAndPassword(
+        email: userCreate.email,
+        password: userCreate.password,
       );
 
-      if (response.data != null) {
-        final token = Token.fromJson(response.data);
-        _currentToken = token.accessToken;
-        _apiClient.setToken(_currentToken);
-
-        // Save token securely
-        await _storageService.writeSecure(AppConfig.tokenKey, _currentToken!);
-
-        // Get user profile
-        final userProfile = await getCurrentUserProfile();
-        return userProfile;
-      } else {
-        throw ServerException('Login failed: No data received');
+      if (credential.user == null) {
+        throw Exception('Failed to create user');
       }
+
+      // Create user profile in Firestore
+      final userData = userCreate.toFirestore()..['user_id'] = credential.user!.uid;
+      await _firestore
+          .collection(FirebaseConfig.usersCollection)
+          .doc(credential.user!.uid)
+          .set(userData);
+
+      // Load the user profile
+      await _loadUserProfile(credential.user!.uid);
+
+      return _currentUser!;
+    } on FirebaseAuthException catch (e) {
+      throw _handleFirebaseAuthException(e);
     } catch (e) {
-      if (e is AppException) {
-        rethrow;
-      }
-      throw AppException('Login failed: ${e.toString()}');
+      throw Exception('Registration failed: $e');
     }
   }
 
-  Future<User> getCurrentUserProfile() async {
+  Future<app_user.User> login(String email, String password) async {
     try {
-      final response = await _apiClient.get('${AppConfig.usersEndpoint}/me');
-
-      if (response.data != null) {
-        _currentUser = User.fromJson(response.data);
-        
-        // Save user data securely
-        await _storageService.writeSecureJson(
-          AppConfig.userKey,
-          _currentUser!.toJson(),
-        );
-
-        return _currentUser!;
-      } else {
-        throw ServerException('Failed to get user profile: No data received');
-      }
-    } catch (e) {
-      if (e is AppException) {
-        rethrow;
-      }
-      throw AppException('Failed to get user profile: ${e.toString()}');
-    }
-  }
-
-  Future<User> updateProfile(UserUpdate userUpdate) async {
-    try {
-      final response = await _apiClient.put(
-        '${AppConfig.usersEndpoint}/me',
-        data: userUpdate.toJson(),
+      final credential = await _auth.signInWithEmailAndPassword(
+        email: email,
+        password: password,
       );
 
-      if (response.data != null) {
-        _currentUser = User.fromJson(response.data);
-        
-        // Update saved user data
-        await _storageService.writeSecureJson(
-          AppConfig.userKey,
-          _currentUser!.toJson(),
-        );
-
-        return _currentUser!;
-      } else {
-        throw ServerException('Profile update failed: No data received');
+      if (credential.user == null) {
+        throw Exception('Failed to sign in');
       }
+
+      // Load the user profile
+      await _loadUserProfile(credential.user!.uid);
+
+      return _currentUser!;
+    } on FirebaseAuthException catch (e) {
+      throw _handleFirebaseAuthException(e);
     } catch (e) {
-      if (e is AppException) {
-        rethrow;
-      }
-      throw AppException('Profile update failed: ${e.toString()}');
-    }
-  }
-
-  Future<void> changePassword(String currentPassword, String newPassword) async {
-    try {
-      final passwordChange = PasswordChange(
-        currentPassword: currentPassword,
-        newPassword: newPassword,
-      );
-
-      await _apiClient.put(
-        '${AppConfig.usersEndpoint}/me/password',
-        data: passwordChange.toJson(),
-      );
-    } catch (e) {
-      if (e is AppException) {
-        rethrow;
-      }
-      throw AppException('Password change failed: ${e.toString()}');
-    }
-  }
-
-  Future<void> deactivateAccount() async {
-    try {
-      await _apiClient.delete('${AppConfig.usersEndpoint}/me');
-      await logout();
-    } catch (e) {
-      if (e is AppException) {
-        rethrow;
-      }
-      throw AppException('Account deactivation failed: ${e.toString()}');
+      throw Exception('Login failed: $e');
     }
   }
 
   Future<void> logout() async {
-    _currentUser = null;
-    _currentToken = null;
-    _apiClient.clearToken();
-
-    // Clear stored data
-    await _storageService.deleteSecure(AppConfig.tokenKey);
-    await _storageService.deleteSecure(AppConfig.userKey);
+    try {
+      await _auth.signOut();
+      _currentUser = null;
+      await _storageService.deleteSecure(FirebaseConfig.userKey);
+    } catch (e) {
+      throw Exception('Logout failed: $e');
+    }
   }
 
-  Future<void> clearAllData() async {
-    await logout();
-    await _storageService.clearSecure();
-    await _storageService.clear();
+  Future<app_user.User> updateProfile(app_user.UserUpdate userUpdate) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw Exception('No authenticated user');
+    }
+
+    try {
+      // Update user profile in Firestore
+      await _firestore
+          .collection(FirebaseConfig.usersCollection)
+          .doc(user.uid)
+          .update(userUpdate.toFirestore());
+
+      // Reload the user profile
+      await _loadUserProfile(user.uid);
+
+      return _currentUser!;
+    } catch (e) {
+      throw Exception('Profile update failed: $e');
+    }
+  }
+
+  Future<void> changePassword(String currentPassword, String newPassword) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw Exception('No authenticated user');
+    }
+
+    try {
+      // Reauthenticate user
+      final credential = EmailAuthProvider.credential(
+        email: user.email!,
+        password: currentPassword,
+      );
+      await user.reauthenticateWithCredential(credential);
+
+      // Update password
+      await user.updatePassword(newPassword);
+    } on FirebaseAuthException catch (e) {
+      throw _handleFirebaseAuthException(e);
+    } catch (e) {
+      throw Exception('Password change failed: $e');
+    }
+  }
+
+  Future<void> sendPasswordResetEmail(String email) async {
+    try {
+      await _auth.sendPasswordResetEmail(email: email);
+    } on FirebaseAuthException catch (e) {
+      throw _handleFirebaseAuthException(e);
+    } catch (e) {
+      throw Exception('Password reset failed: $e');
+    }
+  }
+
+  Future<void> deleteAccount() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw Exception('No authenticated user');
+    }
+
+    try {
+      // Delete user data from Firestore
+      await _firestore.collection(FirebaseConfig.usersCollection).doc(user.uid).delete();
+      
+      // Delete all user's expenses
+      final expensesQuery = await _firestore
+          .collection(FirebaseConfig.expensesCollection)
+          .where('user_id', isEqualTo: user.uid)
+          .get();
+      
+      final batch = _firestore.batch();
+      for (final doc in expensesQuery.docs) {
+        batch.delete(doc.reference);
+      }
+
+      // Delete all user's income
+      final incomeQuery = await _firestore
+          .collection(FirebaseConfig.incomeCollection)
+          .where('user_id', isEqualTo: user.uid)
+          .get();
+      
+      for (final doc in incomeQuery.docs) {
+        batch.delete(doc.reference);
+      }
+
+      // Delete all user's budgets
+      final budgetsQuery = await _firestore
+          .collection(FirebaseConfig.budgetsCollection)
+          .where('user_id', isEqualTo: user.uid)
+          .get();
+      
+      for (final doc in budgetsQuery.docs) {
+        batch.delete(doc.reference);
+      }
+
+      // Delete all user's categories
+      final categoriesQuery = await _firestore
+          .collection(FirebaseConfig.categoriesCollection)
+          .where('user_id', isEqualTo: user.uid)
+          .get();
+      
+      for (final doc in categoriesQuery.docs) {
+        batch.delete(doc.reference);
+      }
+
+      await batch.commit();
+
+      // Delete Firebase Auth user
+      await user.delete();
+      
+      _currentUser = null;
+      await _storageService.deleteSecure(FirebaseConfig.userKey);
+    } on FirebaseAuthException catch (e) {
+      throw _handleFirebaseAuthException(e);
+    } catch (e) {
+      throw Exception('Account deletion failed: $e');
+    }
+  }
+
+  Exception _handleFirebaseAuthException(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'weak-password':
+        return Exception('The password provided is too weak.');
+      case 'email-already-in-use':
+        return Exception('The account already exists for that email.');
+      case 'user-not-found':
+        return Exception('No user found for that email.');
+      case 'wrong-password':
+        return Exception('Wrong password provided.');
+      case 'invalid-email':
+        return Exception('The email address is not valid.');
+      case 'user-disabled':
+        return Exception('This user account has been disabled.');
+      case 'too-many-requests':
+        return Exception('Too many requests. Please try again later.');
+      case 'requires-recent-login':
+        return Exception('This operation requires recent authentication. Please log in again.');
+      default:
+        return Exception('Authentication error: ${e.message}');
+    }
   }
 }

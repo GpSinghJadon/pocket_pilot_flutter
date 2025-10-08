@@ -1,12 +1,13 @@
 import 'package:json_annotation/json_annotation.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 part 'category.g.dart';
 
 @JsonSerializable()
 class Category {
-  final int id;
+  final String? id; // Changed from int to String for Firestore document ID
   @JsonKey(name: 'user_id')
-  final int userId;
+  final String userId; // Changed from int to String for Firebase Auth UID
   final String name;
   final String? icon;
   final String? color;
@@ -17,7 +18,7 @@ class Category {
   final DateTime? updatedAt;
 
   Category({
-    required this.id,
+    this.id,
     required this.userId,
     required this.name,
     this.icon,
@@ -29,6 +30,21 @@ class Category {
 
   factory Category.fromJson(Map<String, dynamic> json) => _$CategoryFromJson(json);
   Map<String, dynamic> toJson() => _$CategoryToJson(this);
+
+  // Firestore methods
+  factory Category.fromFirestore(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+    return Category.fromJson({
+      'id': doc.id,
+      ...data,
+    });
+  }
+
+  Map<String, dynamic> toFirestore() {
+    final json = toJson();
+    json.remove('id'); // Remove ID as it's handled by Firestore
+    return json;
+  }
 }
 
 @JsonSerializable()
@@ -47,6 +63,17 @@ class CategoryCreate {
 
   factory CategoryCreate.fromJson(Map<String, dynamic> json) => _$CategoryCreateFromJson(json);
   Map<String, dynamic> toJson() => _$CategoryCreateToJson(this);
+
+  Map<String, dynamic> toFirestore() {
+    return {
+      'name': name,
+      'icon': icon,
+      'color': color,
+      'description': description,
+      'created_at': DateTime.now(),
+      'updated_at': DateTime.now(),
+    };
+  }
 }
 
 @JsonSerializable()
@@ -65,23 +92,16 @@ class CategoryUpdate {
 
   factory CategoryUpdate.fromJson(Map<String, dynamic> json) => _$CategoryUpdateFromJson(json);
   Map<String, dynamic> toJson() => _$CategoryUpdateToJson(this);
-}
 
-@JsonSerializable()
-class CategoryListResponse {
-  final List<Category> categories;
-  final int total;
-  final int page;
-  @JsonKey(name: 'page_size')
-  final int pageSize;
-
-  CategoryListResponse({
-    required this.categories,
-    required this.total,
-    required this.page,
-    required this.pageSize,
-  });
-
-  factory CategoryListResponse.fromJson(Map<String, dynamic> json) => _$CategoryListResponseFromJson(json);
-  Map<String, dynamic> toJson() => _$CategoryListResponseToJson(this);
+  Map<String, dynamic> toFirestore() {
+    final Map<String, dynamic> data = {};
+    
+    if (name != null) data['name'] = name;
+    if (icon != null) data['icon'] = icon;
+    if (color != null) data['color'] = color;
+    if (description != null) data['description'] = description;
+    
+    data['updated_at'] = DateTime.now();
+    return data;
+  }
 }

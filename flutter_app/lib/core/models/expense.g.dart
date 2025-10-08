@@ -7,11 +7,11 @@ part of 'expense.dart';
 // **************************************************************************
 
 Expense _$ExpenseFromJson(Map<String, dynamic> json) => Expense(
-      id: (json['id'] as num).toInt(),
-      userId: (json['user_id'] as num).toInt(),
+      id: json['id'] as String?,
+      userId: json['user_id'] as String,
       amount: json['amount'] as String,
       currency: json['currency'] as String,
-      categoryId: (json['category_id'] as num).toInt(),
+      categoryId: json['category_id'] as String,
       expenseDate: DateTime.parse(json['expense_date'] as String),
       description: json['description'] as String?,
       merchant: json['merchant'] as String?,
@@ -40,7 +40,7 @@ ExpenseCreate _$ExpenseCreateFromJson(Map<String, dynamic> json) =>
     ExpenseCreate(
       amount: json['amount'],
       currency: json['currency'] as String? ?? 'USD',
-      categoryId: (json['category_id'] as num).toInt(),
+      categoryId: json['category_id'] as String,
       expenseDate: DateTime.parse(json['expense_date'] as String),
       description: json['description'] as String?,
       merchant: json['merchant'] as String?,
@@ -62,7 +62,7 @@ ExpenseUpdate _$ExpenseUpdateFromJson(Map<String, dynamic> json) =>
     ExpenseUpdate(
       amount: json['amount'],
       currency: json['currency'] as String?,
-      categoryId: (json['category_id'] as num?)?.toInt(),
+      categoryId: json['category_id'] as String?,
       expenseDate: json['expense_date'] == null
           ? null
           : DateTime.parse(json['expense_date'] as String),
@@ -80,23 +80,4 @@ Map<String, dynamic> _$ExpenseUpdateToJson(ExpenseUpdate instance) =>
       'description': instance.description,
       'merchant': instance.merchant,
       'notes': instance.notes,
-    };
-
-ExpenseListResponse _$ExpenseListResponseFromJson(Map<String, dynamic> json) =>
-    ExpenseListResponse(
-      expenses: (json['expenses'] as List<dynamic>)
-          .map((e) => Expense.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      total: (json['total'] as num).toInt(),
-      page: (json['page'] as num).toInt(),
-      pageSize: (json['page_size'] as num).toInt(),
-    );
-
-Map<String, dynamic> _$ExpenseListResponseToJson(
-        ExpenseListResponse instance) =>
-    <String, dynamic>{
-      'expenses': instance.expenses,
-      'total': instance.total,
-      'page': instance.page,
-      'page_size': instance.pageSize,
     };

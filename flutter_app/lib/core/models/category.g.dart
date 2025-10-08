@@ -7,8 +7,8 @@ part of 'category.dart';
 // **************************************************************************
 
 Category _$CategoryFromJson(Map<String, dynamic> json) => Category(
-      id: (json['id'] as num).toInt(),
-      userId: (json['user_id'] as num).toInt(),
+      id: json['id'] as String?,
+      userId: json['user_id'] as String,
       name: json['name'] as String,
       icon: json['icon'] as String?,
       color: json['color'] as String?,
@@ -62,24 +62,4 @@ Map<String, dynamic> _$CategoryUpdateToJson(CategoryUpdate instance) =>
       'icon': instance.icon,
       'color': instance.color,
       'description': instance.description,
-    };
-
-CategoryListResponse _$CategoryListResponseFromJson(
-        Map<String, dynamic> json) =>
-    CategoryListResponse(
-      categories: (json['categories'] as List<dynamic>)
-          .map((e) => Category.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      total: (json['total'] as num).toInt(),
-      page: (json['page'] as num).toInt(),
-      pageSize: (json['page_size'] as num).toInt(),
-    );
-
-Map<String, dynamic> _$CategoryListResponseToJson(
-        CategoryListResponse instance) =>
-    <String, dynamic>{
-      'categories': instance.categories,
-      'total': instance.total,
-      'page': instance.page,
-      'page_size': instance.pageSize,
     };

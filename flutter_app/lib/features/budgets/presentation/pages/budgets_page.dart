@@ -14,8 +14,8 @@ class BudgetsPage extends StatefulWidget {
 class _BudgetsPageState extends State<BudgetsPage> with TickerProviderStateMixin {
   late TabController _tabController;
   final currencyFormatter = NumberFormat.currency(symbol: '\$');
-  int _selectedMonth = DateTime.now().month;
-  int _selectedYear = DateTime.now().year;
+  final int _selectedMonth = DateTime.now().month;
+  final int _selectedYear = DateTime.now().year;
 
   @override
   void initState() {

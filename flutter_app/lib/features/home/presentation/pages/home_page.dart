@@ -3,6 +3,8 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/services/dashboard_service.dart';
+import '../../../../core/di/dependency_injection.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -13,6 +15,40 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final currencyFormatter = NumberFormat.currency(symbol: '\$');
+  final DashboardService _dashboardService = getIt<DashboardService>();
+  
+  DashboardData? _dashboardData;
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDashboardData();
+  }
+
+  Future<void> _loadDashboardData() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final data = await _dashboardService.getCurrentMonthDashboard();
+      setState(() {
+        _dashboardData = data;
+        _isLoading = false;
+        if (data.hasError) {
+          _errorMessage = data.errorMessage;
+        }
+      });
+    } catch (e) {
+      setState(() {
+        _isLoading = false;
+        _errorMessage = 'Failed to load dashboard data: $e';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +78,10 @@ class _HomePageState extends State<HomePage> {
 
               // Quick stats
               _buildQuickStats(),
+              const SizedBox(height: AppConstants.defaultPadding),
+
+              // Net balance
+              _buildNetBalanceCard(),
               const SizedBox(height: AppConstants.defaultPadding),
 
               // Monthly overview chart
@@ -95,12 +135,54 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildQuickStats() {
+    if (_isLoading) {
+      return const Row(
+        children: [
+          Expanded(child: Card(child: Center(child: CircularProgressIndicator()))),
+          SizedBox(width: AppConstants.defaultPadding),
+          Expanded(child: Card(child: Center(child: CircularProgressIndicator()))),
+        ],
+      );
+    }
+
+    if (_errorMessage != null) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppConstants.defaultPadding),
+          child: Column(
+            children: [
+              const Icon(Icons.error, color: Colors.red, size: 48),
+              const SizedBox(height: AppConstants.smallPadding),
+              Text(
+                'Error loading data',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppConstants.smallPadding),
+              Text(
+                _errorMessage!,
+                style: Theme.of(context).textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: AppConstants.defaultPadding),
+              ElevatedButton(
+                onPressed: _loadDashboardData,
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final totalIncome = _dashboardData?.totalIncome ?? 0.0;
+    final totalExpenses = _dashboardData?.totalExpenses ?? 0.0;
+
     return Row(
       children: [
         Expanded(
           child: _buildStatCard(
             'Total Income',
-            currencyFormatter.format(5420.00),
+            currencyFormatter.format(totalIncome),
             Icons.trending_up,
             AppTheme.incomeColor,
           ),
@@ -109,7 +191,7 @@ class _HomePageState extends State<HomePage> {
         Expanded(
           child: _buildStatCard(
             'Total Expenses',
-            currencyFormatter.format(3280.00),
+            currencyFormatter.format(totalExpenses),
             Icons.trending_down,
             AppTheme.expenseColor,
           ),
@@ -145,6 +227,58 @@ class _HomePageState extends State<HomePage> {
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.bold,
                 color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNetBalanceCard() {
+    if (_isLoading || _dashboardData == null) {
+      return const SizedBox.shrink();
+    }
+
+    final netBalance = _dashboardData!.netBalance;
+    final isPositive = netBalance >= 0;
+    final color = isPositive ? AppTheme.incomeColor : AppTheme.expenseColor;
+    final icon = isPositive ? Icons.trending_up : Icons.trending_down;
+    final title = isPositive ? 'Net Savings' : 'Net Deficit';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppConstants.defaultPadding),
+        child: Row(
+          children: [
+            Icon(icon, color: color, size: 32),
+            const SizedBox(width: AppConstants.defaultPadding),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: AppConstants.smallPadding),
+                  Text(
+                    currencyFormatter.format(netBalance.abs()),
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                  if (!isPositive)
+                    Text(
+                      'Consider reducing expenses',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppTheme.textSecondaryColor,
+                      ),
+                    ),
+                ],
               ),
             ),
           ],
@@ -382,8 +516,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _refreshData() async {
-    // TODO: Implement data refresh
-    await Future.delayed(const Duration(seconds: 1));
+    await _loadDashboardData();
   }
 
   void _showQuickAddDialog() {

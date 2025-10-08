@@ -7,10 +7,10 @@ part of 'budget.dart';
 // **************************************************************************
 
 Budget _$BudgetFromJson(Map<String, dynamic> json) => Budget(
-      id: (json['id'] as num).toInt(),
-      userId: (json['user_id'] as num).toInt(),
+      id: json['id'] as String?,
+      userId: json['user_id'] as String,
       name: json['name'] as String?,
-      categoryId: (json['category_id'] as num).toInt(),
+      categoryId: json['category_id'] as String,
       amount: json['amount'] as String,
       currency: json['currency'] as String,
       periodStart: DateTime.parse(json['period_start'] as String),
@@ -36,7 +36,7 @@ Map<String, dynamic> _$BudgetToJson(Budget instance) => <String, dynamic>{
 
 BudgetCreate _$BudgetCreateFromJson(Map<String, dynamic> json) => BudgetCreate(
       name: json['name'] as String?,
-      categoryId: (json['category_id'] as num).toInt(),
+      categoryId: json['category_id'] as String,
       amount: json['amount'],
       currency: json['currency'] as String? ?? 'USD',
       periodStart: DateTime.parse(json['period_start'] as String),
@@ -72,22 +72,4 @@ Map<String, dynamic> _$BudgetUpdateToJson(BudgetUpdate instance) =>
       'currency': instance.currency,
       'period_start': instance.periodStart?.toIso8601String(),
       'period_end': instance.periodEnd?.toIso8601String(),
-    };
-
-BudgetListResponse _$BudgetListResponseFromJson(Map<String, dynamic> json) =>
-    BudgetListResponse(
-      budgets: (json['budgets'] as List<dynamic>)
-          .map((e) => Budget.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      total: (json['total'] as num).toInt(),
-      page: (json['page'] as num).toInt(),
-      pageSize: (json['page_size'] as num).toInt(),
-    );
-
-Map<String, dynamic> _$BudgetListResponseToJson(BudgetListResponse instance) =>
-    <String, dynamic>{
-      'budgets': instance.budgets,
-      'total': instance.total,
-      'page': instance.page,
-      'page_size': instance.pageSize,
     };
