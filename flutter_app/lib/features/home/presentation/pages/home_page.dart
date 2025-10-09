@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
+import '../../data/home_service.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/constants/app_constants.dart';
@@ -13,6 +14,43 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final currencyFormatter = NumberFormat.currency(symbol: '\$');
+  late HomeService _homeService;
+  Map<String, dynamic>? _overview;
+  List<Map<String, dynamic>> _recentTransactions = [];
+  List<Map<String, dynamic>> _budgetAlerts = [];
+  bool _isLoading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // TODO: Pass accessToken if needed
+    _homeService = HomeService();
+    _fetchHomeData();
+  }
+
+  Future<void> _fetchHomeData() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final overview = await _homeService.getOverview();
+      final transactions = await _homeService.getRecentTransactions();
+      final alerts = await _homeService.getBudgetAlerts();
+      setState(() {
+        _overview = overview;
+        _recentTransactions = transactions;
+        _budgetAlerts = alerts;
+        _isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,36 +66,31 @@ class _HomePageState extends State<HomePage> {
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _refreshData,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(AppConstants.defaultPadding),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Welcome message
-              _buildWelcomeCard(),
-              const SizedBox(height: AppConstants.defaultPadding),
-
-              // Quick stats
-              _buildQuickStats(),
-              const SizedBox(height: AppConstants.defaultPadding),
-
-              // Monthly overview chart
-              _buildMonthlyOverview(),
-              const SizedBox(height: AppConstants.defaultPadding),
-
-              // Recent transactions
-              _buildRecentTransactions(),
-              const SizedBox(height: AppConstants.defaultPadding),
-
-              // Budget alerts
-              _buildBudgetAlerts(),
-            ],
-          ),
-        ),
-      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(child: Text('Error: $_error'))
+              : RefreshIndicator(
+                  onRefresh: _refreshData,
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(AppConstants.defaultPadding),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildWelcomeCard(),
+                        const SizedBox(height: AppConstants.defaultPadding),
+                        _buildQuickStats(),
+                        const SizedBox(height: AppConstants.defaultPadding),
+                        _buildMonthlyOverview(),
+                        const SizedBox(height: AppConstants.defaultPadding),
+                        _buildRecentTransactions(),
+                        const SizedBox(height: AppConstants.defaultPadding),
+                        _buildBudgetAlerts(),
+                      ],
+                    ),
+                  ),
+                ),
       floatingActionButton: FloatingActionButton(
         onPressed: () {
           _showQuickAddDialog();
@@ -95,12 +128,15 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildQuickStats() {
+    if (_overview == null) return const SizedBox.shrink();
+    final totalIncome = _overview!['total_income'] ?? 0.0;
+    final totalExpenses = _overview!['total_expenses'] ?? 0.0;
     return Row(
       children: [
         Expanded(
           child: _buildStatCard(
             'Total Income',
-            currencyFormatter.format(5420.00),
+            currencyFormatter.format(totalIncome),
             Icons.trending_up,
             AppTheme.incomeColor,
           ),
@@ -109,7 +145,7 @@ class _HomePageState extends State<HomePage> {
         Expanded(
           child: _buildStatCard(
             'Total Expenses',
-            currencyFormatter.format(3280.00),
+            currencyFormatter.format(totalExpenses),
             Icons.trending_down,
             AppTheme.expenseColor,
           ),
@@ -205,13 +241,6 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildRecentTransactions() {
-    final transactions = [
-      {'name': 'Grocery Store', 'amount': -85.20, 'date': 'Today'},
-      {'name': 'Salary', 'amount': 3200.00, 'date': 'Yesterday'},
-      {'name': 'Gas Station', 'amount': -45.50, 'date': 'Yesterday'},
-      {'name': 'Coffee Shop', 'amount': -12.80, 'date': '2 days ago'},
-    ];
-
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppConstants.defaultPadding),
@@ -236,11 +265,14 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
             const SizedBox(height: AppConstants.defaultPadding),
-            ...transactions.map((transaction) => _buildTransactionItem(
-              transaction['name'] as String,
-              transaction['amount'] as double,
-              transaction['date'] as String,
-            )),
+            if (_recentTransactions.isEmpty)
+              const Text('No recent transactions')
+            else
+              ..._recentTransactions.map((transaction) => _buildTransactionItem(
+                transaction['name']?.toString() ?? '',
+                (transaction['amount'] is num) ? transaction['amount'].toDouble() : 0.0,
+                transaction['date']?.toString() ?? '',
+              )),
           ],
         ),
       ),
@@ -311,23 +343,25 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             const SizedBox(height: AppConstants.defaultPadding),
-            _buildBudgetAlert(
-              'Dining Out',
-              0.85,
-              'You\'ve used 85% of your dining budget',
-              AppTheme.warningColor,
-            ),
-            const SizedBox(height: AppConstants.smallPadding),
-            _buildBudgetAlert(
-              'Entertainment',
-              0.95,
-              'You\'ve exceeded your entertainment budget!',
-              AppTheme.errorColor,
-            ),
+            if (_budgetAlerts.isEmpty)
+              const Text('No budget alerts')
+            else
+              ..._budgetAlerts.map((alert) => _buildBudgetAlert(
+                alert['category']?.toString() ?? '',
+                (alert['progress'] is num) ? alert['progress'].toDouble() : 0.0,
+                alert['message']?.toString() ?? '',
+                _getAlertColor(alert),
+              )),
           ],
         ),
       ),
     );
+  }
+  Color _getAlertColor(Map<String, dynamic> alert) {
+    final type = alert['type']?.toString() ?? '';
+    if (type == 'error') return AppTheme.errorColor;
+    if (type == 'warning') return AppTheme.warningColor;
+    return AppTheme.primaryColor;
   }
 
   Widget _buildBudgetAlert(String category, double progress, String message, Color color) {
@@ -382,8 +416,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _refreshData() async {
-    // TODO: Implement data refresh
-    await Future.delayed(const Duration(seconds: 1));
+    await _fetchHomeData();
   }
 
   void _showQuickAddDialog() {

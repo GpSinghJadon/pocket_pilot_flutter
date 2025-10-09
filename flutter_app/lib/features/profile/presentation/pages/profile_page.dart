@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../data/profile_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/constants/app_constants.dart';
 
@@ -11,8 +12,63 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
+  late ProfileService _profileService;
+  Map<String, dynamic>? _userProfile;
+  Map<String, dynamic>? _userPreferences;
+  Map<String, dynamic>? _userSecurity;
+  bool _isLoading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // TODO: Pass accessToken if needed
+    _profileService = ProfileService();
+    _fetchProfileData();
+  }
+
+  Future<void> _fetchProfileData() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final profile = await _profileService.getUserProfile();
+      final preferences = await _profileService.getUserPreferences();
+      final security = await _profileService.getUserSecurity();
+      setState(() {
+        _userProfile = profile;
+        _userPreferences = preferences;
+        _userSecurity = security;
+        _isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Profile'),
+        ),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_error != null) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Profile'),
+        ),
+        body: Center(child: Text('Error: $_error')),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profile'),
@@ -47,6 +103,12 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Widget _buildProfileHeader() {
+    final name = _userProfile?['name']?.toString() ?? _userProfile?['full_name']?.toString() ?? 'User';
+    final email = _userProfile?['email']?.toString() ?? 'user@example.com';
+    final initials = name.isNotEmpty 
+        ? name.split(' ').map((n) => n.isNotEmpty ? n[0] : '').take(2).join('').toUpperCase()
+        : 'U';
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppConstants.largePadding),
@@ -55,9 +117,9 @@ class _ProfilePageState extends State<ProfilePage> {
             CircleAvatar(
               radius: 50,
               backgroundColor: AppTheme.primaryColor,
-              child: const Text(
-                'JD',
-                style: TextStyle(
+              child: Text(
+                initials,
+                style: const TextStyle(
                   fontSize: 32,
                   fontWeight: FontWeight.bold,
                   color: Colors.white,
@@ -66,14 +128,14 @@ class _ProfilePageState extends State<ProfilePage> {
             ),
             const SizedBox(height: AppConstants.defaultPadding),
             Text(
-              'John Doe',
+              name,
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.bold,
               ),
             ),
             const SizedBox(height: AppConstants.smallPadding),
             Text(
-              'john.doe@example.com',
+              email,
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 color: AppTheme.textSecondaryColor,
               ),
@@ -139,7 +201,7 @@ class _ProfilePageState extends State<ProfilePage> {
         _buildMenuItem(
           icon: Icons.attach_money,
           title: 'Currency & Region',
-          subtitle: 'USD - United States',
+          subtitle: _userPreferences?['currency']?.toString() ?? 'USD - United States',
           onTap: () {
             // TODO: Navigate to currency settings
           },
@@ -155,7 +217,7 @@ class _ProfilePageState extends State<ProfilePage> {
         _buildMenuItem(
           icon: Icons.dark_mode_outlined,
           title: 'Theme',
-          subtitle: 'System default',
+          subtitle: _userPreferences?['theme']?.toString() ?? 'System default',
           onTap: () {
             // TODO: Show theme picker
           },
@@ -189,7 +251,7 @@ class _ProfilePageState extends State<ProfilePage> {
           title: 'Biometric Lock',
           subtitle: 'Use fingerprint or face unlock',
           trailing: Switch(
-            value: true,
+            value: _userSecurity?['biometric_enabled'] == true,
             onChanged: (value) {
               // TODO: Toggle biometric lock
             },

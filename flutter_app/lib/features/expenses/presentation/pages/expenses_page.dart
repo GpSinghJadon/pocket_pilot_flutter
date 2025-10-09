@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../data/expenses_service.dart';
+import '../../../../core/services/categories_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/constants/app_constants.dart';
 
@@ -15,11 +17,78 @@ class _ExpensesPageState extends State<ExpensesPage> with TickerProviderStateMix
   final currencyFormatter = NumberFormat.currency(symbol: '\$');
   String _selectedFilter = 'All';
   final List<String> _filterOptions = ['All', 'Today', 'This Week', 'This Month'];
+  late ExpensesService _expensesService;
+  late CategoriesService _categoriesService;
+  List<Map<String, dynamic>> _expenses = [];
+  List<Map<String, dynamic>> _categories = [];
+  bool _isLoading = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    // TODO: Replace with your actual baseUrl and accessToken
+    _expensesService = ExpensesService();
+    _categoriesService = CategoriesService();
+    _fetchExpenses();
+    _fetchCategories();
+  }
+  Future<void> _fetchExpenses() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      // Map filter to API query params
+      String? startDate;
+      String? endDate;
+      switch (_selectedFilter) {
+        case 'Today':
+          final today = DateTime.now();
+          startDate = DateFormat('yyyy-MM-dd').format(today);
+          endDate = startDate;
+          break;
+        case 'This Week':
+          final now = DateTime.now();
+          final weekStart = now.subtract(Duration(days: now.weekday - 1));
+          startDate = DateFormat('yyyy-MM-dd').format(weekStart);
+          endDate = DateFormat('yyyy-MM-dd').format(now);
+          break;
+        case 'This Month':
+          final now = DateTime.now();
+          startDate = DateFormat('yyyy-MM-01').format(now);
+          endDate = DateFormat('yyyy-MM-dd').format(now);
+          break;
+      }
+      final response = await _expensesService.getExpenses(
+        startDate: startDate,
+        endDate: endDate,
+        page: 1,
+        pageSize: 20,
+      );
+      // Expecting response['expenses'] as list
+      final expensesList = response['expenses'] as List<dynamic>? ?? [];
+      _expenses = expensesList.map((e) => Map<String, dynamic>.from(e)).toList();
+    } catch (e) {
+      _error = e.toString();
+    } finally {
+      setState(() {
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _fetchCategories() async {
+    try {
+      final categories = await _categoriesService.getCategories();
+      setState(() {
+        _categories = categories;
+      });
+    } catch (e) {
+      // Categories are optional, so we don't show error for this
+      print('Error fetching categories: $e');
+    }
   }
 
   @override
@@ -40,6 +109,7 @@ class _ExpensesPageState extends State<ExpensesPage> with TickerProviderStateMix
               setState(() {
                 _selectedFilter = value;
               });
+              _fetchExpenses();
             },
             itemBuilder: (context) => _filterOptions.map((filter) {
               return PopupMenuItem(
@@ -81,109 +151,40 @@ class _ExpensesPageState extends State<ExpensesPage> with TickerProviderStateMix
   }
 
   Widget _buildExpensesList() {
-    // Apply filter based on selected filter
-    final expenses = _getFilteredExpenses();
-
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(child: Text('Error: $_error'));
+    }
     return RefreshIndicator(
       onRefresh: _refreshExpenses,
-      child: ListView.builder(
-        padding: const EdgeInsets.all(AppConstants.defaultPadding),
-        itemCount: expenses.length,
-        itemBuilder: (context, index) {
-          final expense = expenses[index];
-          return _buildExpenseItem(expense);
-        },
-      ),
+      child: _expenses.isEmpty
+          ? const Center(child: Text('No expenses found'))
+          : ListView.builder(
+              padding: const EdgeInsets.all(AppConstants.defaultPadding),
+              itemCount: _expenses.length,
+              itemBuilder: (context, index) {
+                final expense = _expenses[index];
+                return _buildExpenseItem(expense);
+              },
+            ),
     );
   }
 
-  List<Map<String, dynamic>> _getFilteredExpenses() {
-    final allExpenses = [
-      {
-        'id': 1,
-        'description': 'Grocery Shopping',
-        'amount': 85.20,
-        'category': 'Food',
-        'date': DateTime.now(),
-        'merchant': 'Whole Foods',
-        'icon': Icons.shopping_cart,
-        'color': Colors.green,
-      },
-      {
-        'id': 2,
-        'description': 'Gas Station',
-        'amount': 45.50,
-        'category': 'Transportation',
-        'date': DateTime.now().subtract(const Duration(days: 1)),
-        'merchant': 'Shell',
-        'icon': Icons.local_gas_station,
-        'color': Colors.orange,
-      },
-      {
-        'id': 3,
-        'description': 'Coffee',
-        'amount': 12.80,
-        'category': 'Food',
-        'date': DateTime.now().subtract(const Duration(days: 1)),
-        'merchant': 'Starbucks',
-        'icon': Icons.coffee,
-        'color': Colors.brown,
-      },
-      {
-        'id': 4,
-        'description': 'Movie Tickets',
-        'amount': 28.00,
-        'category': 'Entertainment',
-        'date': DateTime.now().subtract(const Duration(days: 2)),
-        'merchant': 'AMC Theater',
-        'icon': Icons.movie,
-        'color': Colors.purple,
-      },
-      {
-        'id': 5,
-        'description': 'Pharmacy',
-        'amount': 35.75,
-        'category': 'Healthcare',
-        'date': DateTime.now().subtract(const Duration(days: 3)),
-        'merchant': 'CVS',
-        'icon': Icons.local_pharmacy,
-        'color': Colors.red,
-      },
-    ];
-
-    // Apply filter based on _selectedFilter
-    switch (_selectedFilter) {
-      case 'Today':
-        return allExpenses.where((expense) {
-          final date = expense['date'] as DateTime;
-          final today = DateTime.now();
-          return date.year == today.year && 
-                 date.month == today.month && 
-                 date.day == today.day;
-        }).toList();
-      case 'This Week':
-        return allExpenses.where((expense) {
-          final date = expense['date'] as DateTime;
-          final now = DateTime.now();
-          final weekStart = now.subtract(Duration(days: now.weekday - 1));
-          return date.isAfter(weekStart);
-        }).toList();
-      case 'This Month':
-        return allExpenses.where((expense) {
-          final date = expense['date'] as DateTime;
-          final now = DateTime.now();
-          return date.year == now.year && date.month == now.month;
-        }).toList();
-      default:
-        return allExpenses;
-    }
-  }
 
   Widget _buildExpenseItem(Map<String, dynamic> expense) {
-    final date = expense['date'] as DateTime;
-    final amount = expense['amount'] as double;
-    final icon = expense['icon'] as IconData;
-    final color = expense['color'] as Color;
+    // Fallbacks for missing fields
+    final dateStr = expense['date'] ?? expense['created_at'] ?? '';
+    DateTime? date;
+    try {
+      date = DateTime.parse(dateStr);
+    } catch (_) {
+      date = null;
+    }
+    final amount = (expense['amount'] is num) ? expense['amount'].toDouble() : 0.0;
+    final icon = Icons.receipt_long;
+    final color = Colors.blue;
 
     return Card(
       margin: const EdgeInsets.only(bottom: AppConstants.defaultPadding),
@@ -199,7 +200,7 @@ class _ExpensesPageState extends State<ExpensesPage> with TickerProviderStateMix
           child: Icon(icon, color: color),
         ),
         title: Text(
-          expense['description'],
+          expense['description'] ?? 'Expense',
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.w600,
           ),
@@ -209,14 +210,14 @@ class _ExpensesPageState extends State<ExpensesPage> with TickerProviderStateMix
           children: [
             const SizedBox(height: 4),
             Text(
-              '${expense['category']} • ${expense['merchant']}',
+              '${expense['category'] ?? ''} • ${expense['merchant'] ?? ''}',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: AppTheme.textSecondaryColor,
               ),
             ),
             const SizedBox(height: 2),
             Text(
-              DateFormat('MMM dd, yyyy').format(date),
+              date != null ? DateFormat('MMM dd, yyyy').format(date) : '',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: AppTheme.textSecondaryColor,
               ),
@@ -238,66 +239,33 @@ class _ExpensesPageState extends State<ExpensesPage> with TickerProviderStateMix
   }
 
   Widget _buildCategoriesView() {
-    final categories = [
-      {
-        'name': 'Food',
-        'amount': 298.50,
-        'budget': 400.00,
-        'icon': Icons.restaurant,
-        'color': Colors.green,
-        'transactions': 8,
-      },
-      {
-        'name': 'Transportation',
-        'amount': 185.30,
-        'budget': 300.00,
-        'icon': Icons.directions_car,
-        'color': Colors.orange,
-        'transactions': 4,
-      },
-      {
-        'name': 'Entertainment',
-        'amount': 156.80,
-        'budget': 200.00,
-        'icon': Icons.movie,
-        'color': Colors.purple,
-        'transactions': 6,
-      },
-      {
-        'name': 'Healthcare',
-        'amount': 75.40,
-        'budget': 150.00,
-        'icon': Icons.local_hospital,
-        'color': Colors.red,
-        'transactions': 2,
-      },
-      {
-        'name': 'Shopping',
-        'amount': 234.60,
-        'budget': 250.00,
-        'icon': Icons.shopping_bag,
-        'color': Colors.blue,
-        'transactions': 5,
-      },
-    ];
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(child: Text('Error: $_error'));
+    }
 
     return ListView.builder(
       padding: const EdgeInsets.all(AppConstants.defaultPadding),
-      itemCount: categories.length,
+      itemCount: _categories.length,
       itemBuilder: (context, index) {
-        final category = categories[index];
+        final category = _categories[index];
         return _buildCategoryItem(category);
       },
     );
   }
 
   Widget _buildCategoryItem(Map<String, dynamic> category) {
-    final amount = category['amount'] as double;
-    final budget = category['budget'] as double;
-    final progress = amount / budget;
-    final icon = category['icon'] as IconData;
-    final color = category['color'] as Color;
+    final amount = (category['spent_amount'] ?? category['amount'] ?? 0.0) is num ? 
+        (category['spent_amount'] ?? category['amount']).toDouble() : 0.0;
+    final budget = (category['budget_amount'] ?? category['budget'] ?? 0.0) is num ? 
+        (category['budget_amount'] ?? category['budget']).toDouble() : 0.0;
+    final progress = budget > 0 ? amount / budget : 0.0;
+    final icon = Icons.category; // Default icon since API won't provide IconData
+    final color = Colors.blue; // Default color
     final remaining = budget - amount;
+    final transactionCount = category['transaction_count'] ?? category['transactions'] ?? 0;
 
     return Card(
       margin: const EdgeInsets.only(bottom: AppConstants.defaultPadding),
@@ -322,14 +290,14 @@ class _ExpensesPageState extends State<ExpensesPage> with TickerProviderStateMix
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        category['name'],
+                        category['name']?.toString() ?? category['category_name']?.toString() ?? 'Unknown Category',
                         style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${category['transactions']} transactions',
+                        '${transactionCount} transactions',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: AppTheme.textSecondaryColor,
                         ),
@@ -398,8 +366,8 @@ class _ExpensesPageState extends State<ExpensesPage> with TickerProviderStateMix
   }
 
   Future<void> _refreshExpenses() async {
-    // TODO: Implement expense refresh
-    await Future.delayed(const Duration(seconds: 1));
+    await _fetchExpenses();
+    await _fetchCategories();
   }
 
   void _showAddExpenseDialog() {
@@ -427,6 +395,13 @@ class _ExpensesPageState extends State<ExpensesPage> with TickerProviderStateMix
         maxChildSize: 0.9,
         minChildSize: 0.4,
         builder: (context, scrollController) {
+          final dateStr = expense['date'] ?? expense['created_at'] ?? '';
+          DateTime? date;
+          try {
+            date = DateTime.parse(dateStr);
+          } catch (_) {
+            date = null;
+          }
           return Container(
             padding: const EdgeInsets.all(AppConstants.defaultPadding),
             child: Column(
@@ -450,7 +425,6 @@ class _ExpensesPageState extends State<ExpensesPage> with TickerProviderStateMix
                   ),
                 ),
                 const SizedBox(height: AppConstants.defaultPadding),
-                // TODO: Add expense details content
                 Expanded(
                   child: SingleChildScrollView(
                     controller: scrollController,
@@ -458,23 +432,23 @@ class _ExpensesPageState extends State<ExpensesPage> with TickerProviderStateMix
                       children: [
                         ListTile(
                           title: const Text('Description'),
-                          subtitle: Text(expense['description']),
+                          subtitle: Text(expense['description'] ?? ''),
                         ),
                         ListTile(
                           title: const Text('Amount'),
-                          subtitle: Text(currencyFormatter.format(expense['amount'])),
+                          subtitle: Text(currencyFormatter.format(expense['amount'] ?? 0)),
                         ),
                         ListTile(
                           title: const Text('Category'),
-                          subtitle: Text(expense['category']),
+                          subtitle: Text(expense['category']?.toString() ?? ''),
                         ),
                         ListTile(
                           title: const Text('Merchant'),
-                          subtitle: Text(expense['merchant']),
+                          subtitle: Text(expense['merchant']?.toString() ?? ''),
                         ),
                         ListTile(
                           title: const Text('Date'),
-                          subtitle: Text(DateFormat('MMMM dd, yyyy').format(expense['date'])),
+                          subtitle: Text(date != null ? DateFormat('MMMM dd, yyyy').format(date) : ''),
                         ),
                       ],
                     ),

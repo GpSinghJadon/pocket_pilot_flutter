@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
+import '../../data/budgets_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/constants/app_constants.dart';
 
@@ -16,11 +17,18 @@ class _BudgetsPageState extends State<BudgetsPage> with TickerProviderStateMixin
   final currencyFormatter = NumberFormat.currency(symbol: '\$');
   int _selectedMonth = DateTime.now().month;
   int _selectedYear = DateTime.now().year;
+  late BudgetsService _budgetsService;
+  List<Map<String, dynamic>> _budgets = [];
+  bool _isLoading = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    // TODO: Pass accessToken if needed
+    _budgetsService = BudgetsService();
+    _fetchBudgets();
   }
 
   @override
@@ -72,77 +80,56 @@ class _BudgetsPageState extends State<BudgetsPage> with TickerProviderStateMixin
   }
 
   Widget _buildBudgetsList() {
-    final budgets = [
-      {
-        'category': 'Food & Dining',
-        'budgetAmount': 400.0,
-        'spentAmount': 298.50,
-        'icon': Icons.restaurant,
-        'color': Colors.green,
-        'period': 'Monthly',
-      },
-      {
-        'category': 'Transportation',
-        'budgetAmount': 300.0,
-        'spentAmount': 185.30,
-        'icon': Icons.directions_car,
-        'color': Colors.orange,
-        'period': 'Monthly',
-      },
-      {
-        'category': 'Entertainment',
-        'budgetAmount': 200.0,
-        'spentAmount': 156.80,
-        'icon': Icons.movie,
-        'color': Colors.purple,
-        'period': 'Monthly',
-      },
-      {
-        'category': 'Healthcare',
-        'budgetAmount': 150.0,
-        'spentAmount': 75.40,
-        'icon': Icons.local_hospital,
-        'color': Colors.red,
-        'period': 'Monthly',
-      },
-      {
-        'category': 'Shopping',
-        'budgetAmount': 250.0,
-        'spentAmount': 234.60,
-        'icon': Icons.shopping_bag,
-        'color': Colors.blue,
-        'period': 'Monthly',
-      },
-      {
-        'category': 'Utilities',
-        'budgetAmount': 200.0,
-        'spentAmount': 178.90,
-        'icon': Icons.electric_bolt,
-        'color': Colors.amber,
-        'period': 'Monthly',
-      },
-    ];
-
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(child: Text('Error: $_error'));
+    }
     return RefreshIndicator(
       onRefresh: _refreshBudgets,
-      child: ListView.builder(
-        padding: const EdgeInsets.all(AppConstants.defaultPadding),
-        itemCount: budgets.length + 1, // +1 for summary card
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return _buildBudgetSummaryCard(budgets);
-          }
-          return _buildBudgetItem(budgets[index - 1]);
-        },
-      ),
+      child: _budgets.isEmpty
+          ? const Center(child: Text('No budgets found'))
+          : ListView.builder(
+              padding: const EdgeInsets.all(AppConstants.defaultPadding),
+              itemCount: _budgets.length + 1, // +1 for summary card
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return _buildBudgetSummaryCard(_budgets);
+                }
+                return _buildBudgetItem(_budgets[index - 1]);
+              },
+            ),
     );
+  }
+  Future<void> _fetchBudgets() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final budgets = await _budgetsService.getBudgets(month: _selectedMonth, year: _selectedYear);
+      _budgets = budgets;
+    } catch (e) {
+      _error = e.toString();
+    } finally {
+      setState(() {
+        _isLoading = false;
+      });
+    }
   }
 
   Widget _buildBudgetSummaryCard(List<Map<String, dynamic>> budgets) {
-    final totalBudget = budgets.fold<double>(0, (sum, budget) => sum + (budget['budgetAmount'] as double));
-    final totalSpent = budgets.fold<double>(0, (sum, budget) => sum + (budget['spentAmount'] as double));
+    final totalBudget = budgets.fold<double>(0, (sum, budget) {
+      final amount = (budget['budget_amount'] ?? budget['budgetAmount'] ?? 0.0);
+      return sum + (amount is num ? amount.toDouble() : 0.0);
+    });
+    final totalSpent = budgets.fold<double>(0, (sum, budget) {
+      final amount = (budget['spent_amount'] ?? budget['spentAmount'] ?? 0.0);
+      return sum + (amount is num ? amount.toDouble() : 0.0);
+    });
     final remaining = totalBudget - totalSpent;
-    final progress = totalSpent / totalBudget;
+    final progress = totalBudget > 0 ? totalSpent / totalBudget : 0.0;
 
     return Card(
       margin: const EdgeInsets.only(bottom: AppConstants.defaultPadding),
@@ -246,12 +233,12 @@ class _BudgetsPageState extends State<BudgetsPage> with TickerProviderStateMixin
   }
 
   Widget _buildBudgetItem(Map<String, dynamic> budget) {
-    final budgetAmount = budget['budgetAmount'] as double;
-    final spentAmount = budget['spentAmount'] as double;
+    final budgetAmount = (budget['budget_amount'] ?? budget['budgetAmount'] ?? 0.0) is num ? (budget['budget_amount'] ?? budget['budgetAmount']).toDouble() : 0.0;
+    final spentAmount = (budget['spent_amount'] ?? budget['spentAmount'] ?? 0.0) is num ? (budget['spent_amount'] ?? budget['spentAmount']).toDouble() : 0.0;
     final remaining = budgetAmount - spentAmount;
-    final progress = spentAmount / budgetAmount;
-    final icon = budget['icon'] as IconData;
-    final color = budget['color'] as Color;
+    final progress = budgetAmount > 0 ? spentAmount / budgetAmount : 0.0;
+    final icon = Icons.account_balance_wallet; // Default icon since API won't provide IconData
+    final color = Colors.blue; // Default color
 
     return Card(
       margin: const EdgeInsets.only(bottom: AppConstants.defaultPadding),
@@ -279,14 +266,14 @@ class _BudgetsPageState extends State<BudgetsPage> with TickerProviderStateMixin
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          budget['category'],
+                          budget['category_name']?.toString() ?? budget['category']?.toString() ?? 'Unknown Category',
                           style: Theme.of(context).textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          budget['period'],
+                          budget['period']?.toString() ?? 'Monthly',
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: AppTheme.textSecondaryColor,
                           ),
@@ -402,6 +389,38 @@ class _BudgetsPageState extends State<BudgetsPage> with TickerProviderStateMixin
   }
 
   Widget _buildSpendingChart() {
+    if (_budgets.isEmpty) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppConstants.defaultPadding),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Spending by Category',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: AppConstants.defaultPadding),
+              const Center(child: Text('No data available')),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final chartSections = _budgets.take(5).map((budget) {
+      final spentAmount = (budget['spent_amount'] ?? budget['spentAmount'] ?? 0.0);
+      final amount = spentAmount is num ? spentAmount.toDouble() : 0.0;
+      return PieChartSectionData(
+        value: amount,
+        title: currencyFormatter.format(amount),
+        color: Colors.primaries[_budgets.indexOf(budget) % Colors.primaries.length],
+        radius: 60,
+      );
+    }).toList();
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppConstants.defaultPadding),
@@ -419,32 +438,7 @@ class _BudgetsPageState extends State<BudgetsPage> with TickerProviderStateMixin
               height: 200,
               child: PieChart(
                 PieChartData(
-                  sections: [
-                    PieChartSectionData(
-                      value: 298.50,
-                      title: '298.50',
-                      color: Colors.green,
-                      radius: 60,
-                    ),
-                    PieChartSectionData(
-                      value: 185.30,
-                      title: '185.30',
-                      color: Colors.orange,
-                      radius: 60,
-                    ),
-                    PieChartSectionData(
-                      value: 156.80,
-                      title: '156.80',
-                      color: Colors.purple,
-                      radius: 60,
-                    ),
-                    PieChartSectionData(
-                      value: 234.60,
-                      title: '234.60',
-                      color: Colors.blue,
-                      radius: 60,
-                    ),
-                  ],
+                  sections: chartSections,
                   sectionsSpace: 2,
                   centerSpaceRadius: 40,
                 ),
@@ -582,8 +576,7 @@ class _BudgetsPageState extends State<BudgetsPage> with TickerProviderStateMixin
   }
 
   Future<void> _refreshBudgets() async {
-    // TODO: Implement budget refresh
-    await Future.delayed(const Duration(seconds: 1));
+    await _fetchBudgets();
   }
 
   void _showMonthPicker() {
@@ -622,7 +615,7 @@ class _BudgetsPageState extends State<BudgetsPage> with TickerProviderStateMixin
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('${budget['category']} Budget'),
+        title: Text('${budget['category_name']?.toString() ?? budget['category']?.toString() ?? 'Unknown'} Budget'),
         content: const Text('Budget details will be available soon!'),
         actions: [
           TextButton(
