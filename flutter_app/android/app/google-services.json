@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "705069141355",
+    "project_id": "pocket-pilot-270b9",
+    "storage_bucket": "pocket-pilot-270b9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:705069141355:android:5d081324a41fd89c47502e",
+        "android_client_info": {
+          "package_name": "com.example.pocket_pilot"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyABu3n3zYWyua3IBhhgjesJeLJX7yXYIYw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
